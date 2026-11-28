@@ -387,6 +387,7 @@ local cfg = {
 		fastcoconuttween = false,
 		fastraretween = false,
 		fastraretweenmult = 1,
+		fastraretweendelay = 1,
 		rares = false,
 	},
 	dispensers = {
@@ -9415,6 +9416,13 @@ end)()
 
 	-- tween ไปหา rare แบบปลอดภัย: ถ้า error/tween ค้างกลางทาง ก็ยัง Resume + ล้าง state.fasttween เสมอ (กัน Autofarm ค้างนิ่ง)
 	state.runFastTween = function(target)
+		local cooldown = cfg.detected.fastraretweendelay or 1
+		if cooldown > 0 and state.lastFastTweenAt then
+			local elapsed = os.clock() - state.lastFastTweenAt
+			if elapsed < cooldown then
+				task.wait(cooldown - elapsed)
+			end
+		end
 		local distance = distanceTo(target)
 		local speed = state.fastTweenSpeed() * (cfg.detected.fastraretweenmult or 1)
 		local duration = distance / speed
@@ -9439,10 +9447,11 @@ end)()
 					tween:Cancel()
 				end)
 			end
-			task.wait(distance > 200 and 0.1 or 0.03)
+			task.wait(distance > 200 and 0.3 or 0.1)
 		end)
 		state.fastTweenResume()
 		state.fasttween = nil
+		state.lastFastTweenAt = os.clock()
 		if not ok then
 			logger.warn("fast rare tween error: " .. tostring(err))
 		end
@@ -73378,6 +73387,7 @@ Are you sure you want to enable it?]])
 				end, "detected", "fastraretween")
 
 				detectedFolder.AddSlider("Fast Tween Speed Multiplier", nil, 1, 5, "detected", "fastraretweenmult")
+				detectedFolder.AddSlider("Fast Tween Cooldown (sec)", nil, 0, 5, "detected", "fastraretweendelay")
 
 				local eggIconIds = {
 					Sticker = "Sticker",
