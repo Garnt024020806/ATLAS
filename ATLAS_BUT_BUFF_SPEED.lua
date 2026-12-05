@@ -70301,50 +70301,39 @@ which bees and get all 3 targets if
 				}, nil, nil, rewards, "causticwaxp", { Planter = true, Multiple = true })
 
 				monthlyFolder.AddButton("Print Timers", function()
-					local printedAny = nil
-
-					if planterInfo.timers.swirled then
-						for k, plantedTime in pairs(planterInfo.timers.swirled) do
-							local remaining = planterInfo.swirled[k].cooldown - (os.time() - plantedTime)
-							local remainingText
-
-							if remaining >= 86400 then
-								remainingText = string.format("%02i:%02i:%02i:%02i", math.floor(remaining / 86400), math.floor(remaining % 86400 / 3600), math.floor(remaining % 3600 / 60), math.floor(remaining % 60))
-							elseif remaining >= 3600 then
-								remainingText = string.format("%02i:%02i:%02i", math.floor(remaining / 3600), math.floor(remaining % 3600 / 60), math.floor(remaining % 60))
-							elseif remaining > 60 then
-								remainingText = string.format("%02i:%02i", math.floor(remaining / 60), math.floor(remaining % 60))
-							else
-								remainingText = math.floor(remaining) .. "s"
-							end
-
-							logger.log(k, planterInfo.swirled[k].field, "(Swirled):", remainingText)
-							printedAny = true
+					local function formatRemaining(remaining)
+						if remaining <= 0 then
+							return "READY"
 						end
+
+						if remaining >= 86400 then
+							return string.format("%dd %02dh %02dm %02ds", math.floor(remaining / 86400), math.floor(remaining % 86400 / 3600), math.floor(remaining % 3600 / 60), math.floor(remaining % 60))
+						elseif remaining >= 3600 then
+							return string.format("%dh %02dm %02ds", math.floor(remaining / 3600), math.floor(remaining % 3600 / 60), math.floor(remaining % 60))
+						elseif remaining > 60 then
+							return string.format("%dm %02ds", math.floor(remaining / 60), math.floor(remaining % 60))
+						end
+
+						return math.floor(remaining) .. "s"
 					end
 
-					if planterInfo.timers.caustic then
-						for k, plantedTime in pairs(planterInfo.timers.caustic) do
-							local remaining = planterInfo.caustic[k].cooldown - (os.time() - plantedTime)
-							local remainingText
+					for _, waxType in ipairs({ "swirled", "caustic" }) do
+						local label = waxType == "swirled" and "Swirled" or "Caustic"
+						local names = {}
 
-							if remaining >= 86400 then
-								remainingText = string.format("%02i:%02i:%02i:%02i", math.floor(remaining / 86400), math.floor(remaining % 86400 / 3600), math.floor(remaining % 3600 / 60), math.floor(remaining % 60))
-							elseif remaining >= 3600 then
-								remainingText = string.format("%02i:%02i:%02i", math.floor(remaining / 3600), math.floor(remaining % 3600 / 60), math.floor(remaining % 60))
-							elseif remaining > 60 then
-								remainingText = string.format("%02i:%02i", math.floor(remaining / 60), math.floor(remaining % 60))
-							else
-								remainingText = math.floor(remaining) .. "s"
-							end
-
-							logger.log(k, planterInfo.caustic[k].field, "(Caustic):", remainingText)
-							printedAny = true
+						for k in pairs(planterInfo[waxType]) do
+							names[#names + 1] = k
 						end
-					end
 
-					if not printedAny then
-						logger.log("No planter timers found.")
+						table.sort(names)
+
+						for _, k in ipairs(names) do
+							local info = planterInfo[waxType][k]
+							local planted = planterInfo.timers[waxType] and planterInfo.timers[waxType][k]
+							local text = planted and formatRemaining(info.cooldown - (os.time() - planted)) or "READY"
+
+							logger.log(k, info.field, "(" .. label .. "):", text)
+						end
 					end
 				end, 96)
 
