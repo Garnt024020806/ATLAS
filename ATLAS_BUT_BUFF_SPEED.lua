@@ -724,6 +724,7 @@ local cfg = {
 		nectars = true,
 		planters = true,
 		balloon = false,
+		monthly = true,
 		drives = false,
 		dappershop = false,
 		items = false,
@@ -1237,8 +1238,8 @@ gameApi.CacheSet = function(api, ...)
 	return secureCall(api.ClientStatCache.Set, nil, ...)
 end
 
--- อ่านเวลาที่ claim reward monthly (swirled/caustic) ล่าสุดจาก stat cache ของเกม (ClientStatCacheInit -> SystemTimes)
--- ถ้าเกมไม่มีค่า จะ fallback ไปใช้ไฟล์ atlasplanters-<name>.json ที่สคริปต์บันทึกเอง
+-- ลองอ่านเวลา claim reward monthly จาก SystemTimes ใน stat cache ก่อน (จาก scan พบว่าเกมไม่ได้เก็บค่านี้)
+-- ในทางปฏิบัติจึงใช้ไฟล์ atlasplanters-<name>.json ที่สคริปต์บันทึกเองเป็นหลัก
 gameApi.MonthlyStamp = function(api, waxType, planterName)
 	local function norm(str)
 		return (string.lower(tostring(str)):gsub("[^%w]", ""))
@@ -47797,6 +47798,96 @@ do
 		end
 	end
 
+	discord.MonthlyFields = function()
+		local function fmtRemaining(remaining)
+			if remaining >= 86400 then
+				return string.format("%dd %02dh %02dm", math.floor(remaining / 86400), math.floor(remaining % 86400 / 3600), math.floor(remaining % 3600 / 60))
+			elseif remaining >= 3600 then
+				return string.format("%dh %02dm", math.floor(remaining / 3600), math.floor(remaining % 3600 / 60))
+			end
+
+			return string.format("%dm", math.max(1, math.floor(remaining / 60)))
+		end
+
+		local now = os.time()
+		local rewards = cfg.planters.rewards
+		local fields = {}
+
+		for _, waxType in ipairs({ "swirled", "caustic" }) do
+			local selected = rewards[waxType .. "waxp"]
+			local names = {}
+
+			for k in pairs(planterInfo[waxType]) do
+				if not selected or next(selected) == nil or selected[k] then
+					names[#names + 1] = k
+				end
+			end
+
+			table.sort(names)
+
+			local lines = {}
+
+			for _, k in ipairs(names) do
+				local info = planterInfo[waxType][k]
+				local stamp = gameApi:MonthlyStamp(waxType, k)
+				local text = "READY"
+
+				if stamp then
+					local remaining = info.cooldown - (now - stamp)
+
+					if remaining > 0 then
+						text = fmtRemaining(remaining) .. " (พร้อม " .. os.date("!%d/%m %H:%M", stamp + info.cooldown + 7 * 3600) .. ")"
+					end
+				end
+
+				lines[#lines + 1] = k .. " (" .. info.field .. "): " .. text
+			end
+
+			if #lines > 0 then
+				local value = table.concat(lines, "\n")
+
+				if #value > 1024 then
+					value = string.sub(value, 1, 1021) .. "..."
+				end
+
+				fields[#fields + 1] = { name = (waxType == "swirled" and "Swirled Wax" or "Caustic Wax") .. " Cooldown:", value = value, inline = false }
+			end
+		end
+
+		fields[#fields + 1] = {
+			name = "ส่งเมื่อ:",
+			value = os.date("!%d/%m/%Y %H:%M:%S", now + 7 * 3600) .. " (GMT+7)\n<t:" .. now .. ":F>",
+			inline = false,
+		}
+
+		return fields
+	end
+
+	discord.SendMonthly = function()
+		if cfg.webhook.url == "" then
+			return false
+		end
+
+		httprequest({
+			Method = "POST",
+			Url = cfg.webhook.url,
+			Headers = { ["Content-Type"] = "application/json" },
+			Body = HttpService:JSONEncode({
+				username = "Atlas BSS",
+				avatar_url = getUrl("icon.png"),
+				embeds = {
+					{
+						author = { name = "Monthly Planter Cooldown - " .. localPlayer.Name, icon_url = getUrl("icon.png") },
+						fields = discord.MonthlyFields(),
+						timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+					},
+				},
+			}),
+		}, "Failed to send monthly cooldown webhook:")
+
+		return true
+	end
+
 	discord.SendHoney = function(v121, isTest)
 		if not cfg.webhook.enabled or cfg.webhook.url == "" or state.disconnect then
 			return
@@ -47922,6 +48013,14 @@ do
 				value = "Pollen: " .. (number and formatNumber(number) or "0") .. "\nBlessing: " .. (buffs.Balloon and buffs.Balloon.Text.Text or "x0"),
 				inline = true,
 			})
+		end
+
+		if cfg.webhook.monthly then
+			pcall(function()
+				for _, monthlyField in ipairs(discord.MonthlyFields()) do
+					table.insert(fields2, monthlyField)
+				end
+			end)
 		end
 
 		if cfg.webhook.drives then
@@ -70335,6 +70434,14 @@ which bees and get all 3 targets if
 					"Petal Planter",
 				}, nil, nil, rewards, "causticwaxp", { Planter = true, Multiple = true })
 
+				monthlyFolder.AddButton("Send Cooldown to Discord", function()
+					if discord.SendMonthly() then
+						ui.Notify("Monthly Cooldown", "Sent to Discord webhook")
+					else
+						ui.Notify("Monthly Cooldown", "Set the webhook URL first")
+					end
+				end, 96)
+
 				monthlyFolder.AddButton("Print Timers", function()
 					local function formatRemaining(remaining)
 						if remaining <= 0 then
@@ -71532,6 +71639,7 @@ more accurate dodging]],
 				webhookFolder.AddSwitch("Send Balloon Pollen", nil, "webhook", "balloon")
 				webhookFolder.AddSwitch("Send Nectars", nil, "webhook", "nectars")
 				webhookFolder.AddSwitch("Send Planters", nil, "webhook", "planters")
+				webhookFolder.AddSwitch("Send Monthly Cooldown", nil, "webhook", "monthly")
 
 				webhookFolder.AddSwitch("Send Items", function(n)
 					if n and webhook2.enabled and not inventory.start then
