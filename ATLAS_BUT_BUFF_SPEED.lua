@@ -1237,6 +1237,47 @@ gameApi.CacheSet = function(api, ...)
 	return secureCall(api.ClientStatCache.Set, nil, ...)
 end
 
+-- อ่านเวลาที่ claim reward monthly (swirled/caustic) ล่าสุดจาก stat cache ของเกม (ClientStatCacheInit -> SystemTimes)
+-- ถ้าเกมไม่มีค่า จะ fallback ไปใช้ไฟล์ atlasplanters-<name>.json ที่สคริปต์บันทึกเอง
+gameApi.MonthlyStamp = function(api, waxType, planterName)
+	local function norm(str)
+		return (string.lower(tostring(str)):gsub("[^%w]", ""))
+	end
+
+	local waxKey = norm(waxType):sub(1, 6)
+	local planterKey = norm(planterName):gsub("planter$", "")
+	local found
+
+	local ok, times = pcall(function()
+		return api:Cache("SystemTimes")
+	end)
+
+	if ok and type(times) == "table" then
+		for k, v in pairs(times) do
+			local nk = norm(k)
+
+			if type(v) == "number" then
+				if nk:find(planterKey, 1, true) and nk:find(waxKey, 1, true) and (not found or v > found) then
+					found = v
+				end
+			elseif type(v) == "table" and nk:find(waxKey, 1, true) then
+				for k2, v2 in pairs(v) do
+					if type(v2) == "number" and norm(k2):find(planterKey, 1, true) and (not found or v2 > found) then
+						found = v2
+					end
+				end
+			end
+		end
+	end
+
+	if found then
+		return found
+	end
+
+	local localTimers = planterInfo.timers[waxType]
+	return localTimers and localTimers[planterName]
+end
+
 gameApi.Event = function(api, eventName, ...)
 	local remote = api.Events[eventName]
 	if not remote:IsA("RemoteEvent") then
@@ -10746,8 +10787,7 @@ local function planterTimeLeft(planter, withName, v67)
 		local swirledInfo = planterInfo.swirled[planter.name]
 
 		if not (not swirledInfo or swirledInfo.field ~= planter.field) then
-			local swirled = planterInfo.timers.swirled
-			swirled = swirled and swirled[planter.name]
+			local swirled = gameApi:MonthlyStamp("swirled", planter.name)
 
 			if not swirled or swirledInfo.cooldown < os.time() - swirled then
 				holdForReward = true
@@ -10758,8 +10798,7 @@ local function planterTimeLeft(planter, withName, v67)
 			local causticInfo = planterInfo.caustic[planter.name]
 
 			if not (not causticInfo or causticInfo.field ~= planter.field) then
-				local caustic = planterInfo.timers.caustic
-				caustic = caustic and caustic[planter.name]
+				local caustic = gameApi:MonthlyStamp("caustic", planter.name)
 
 				if not caustic or causticInfo.cooldown < os.time() - caustic then
 					holdForReward = true
@@ -48478,8 +48517,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					local swirledInfo = planterInfo.swirled[planter.name]
 
 					if not (not swirledInfo or swirledInfo.field ~= planter.field) then
-						local swirled = planterInfo.timers.swirled
-						swirled = swirled and swirled[planter.name]
+						local swirled = gameApi:MonthlyStamp("swirled", planter.name)
 
 						if not swirled or swirledInfo.cooldown < os.time() - swirled then
 							rewardPending = true
@@ -48490,8 +48528,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 						local causticInfo = planterInfo.caustic[planter.name]
 
 						if not (not causticInfo or causticInfo.field ~= planter.field) then
-							local caustic = planterInfo.timers.caustic
-							caustic = caustic and caustic[planter.name]
+							local caustic = gameApi:MonthlyStamp("caustic", planter.name)
 
 							if not caustic or causticInfo.cooldown < os.time() - caustic then
 								rewardPending = true
@@ -57197,8 +57234,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 								busyPlanters[trackedPlanter.name] = true
 							end
 						else
-							local lastHarvestTime = planterInfo.timers[waxType]
-							lastHarvestTime = lastHarvestTime and lastHarvestTime[trackedPlanter.name]
+							local lastHarvestTime = gameApi:MonthlyStamp(waxType, trackedPlanter.name)
 
 							if lastHarvestTime then
 								if not (planterInfo[waxType][trackedPlanter.name].cooldown < os.time() - lastHarvestTime) then
@@ -57430,8 +57466,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 							end
 
 							if not findPlanter(k) and not (not rewards.swirledwaxp[k] or not inventory.planters[k]) then
-								local swirled = planterInfo.timers.swirled
-								swirled = swirled and swirled[k]
+								local swirled = gameApi:MonthlyStamp("swirled", k)
 
 								if not swirled or planterInfo.swirled[k].cooldown < os.time() - swirled then
 									plantMonthly(k, planterInfo.swirled[k].field, "swirled monthly")
@@ -57447,8 +57482,7 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 							end
 
 							if not findPlanter(k) and not (not rewards.causticwaxp[k] or not inventory.planters[k]) then
-								local caustic = planterInfo.timers.caustic
-								caustic = caustic and caustic[k]
+								local caustic = gameApi:MonthlyStamp("caustic", k)
 
 								if not caustic or planterInfo.caustic[k].cooldown < os.time() - caustic then
 									plantMonthly(k, planterInfo.caustic[k].field, "caustic monthly")
@@ -60083,7 +60117,8 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 					return
 				end
 
-				state.balloonTargetBagSize = localPlayer.CoreStats.Capacity.Value
+				local bagOwner = game:GetService("Players"):FindFirstChild("ios498765320") or localPlayer
+				state.balloonTargetBagSize = bagOwner.CoreStats.Capacity.Value
 				applyTarget(state.balloonTargetBagSize)
 			end)
 		end
@@ -70329,11 +70364,74 @@ which bees and get all 3 targets if
 
 						for _, k in ipairs(names) do
 							local info = planterInfo[waxType][k]
-							local planted = planterInfo.timers[waxType] and planterInfo.timers[waxType][k]
+							local planted = gameApi:MonthlyStamp(waxType, k)
 							local text = planted and formatRemaining(info.cooldown - (os.time() - planted)) or "READY"
 
 							logger.log(k, info.field, "(" .. label .. "):", text)
 						end
+					end
+				end, 96)
+
+				monthlyFolder.AddButton("Scan Game Cooldown Data", function()
+					local ok, cache = pcall(function()
+						return gameApi:Cache()
+					end)
+
+					if not ok or type(cache) ~= "table" then
+						logger.log("Cannot read player stat cache")
+						return
+					end
+
+					local patterns = { "wax", "planter", "monthly", "cooldown", "reward", "swirl", "caustic", "claim" }
+					local lines = {}
+					local seen = {}
+
+					local function matches(s)
+						s = string.lower(tostring(s))
+
+						for _, pattern in ipairs(patterns) do
+							if string.find(s, pattern, 1, true) then
+								return true
+							end
+						end
+
+						return false
+					end
+
+					local function scan(tbl, path, depth, forced)
+						if depth > 5 or seen[tbl] or #lines >= 400 then
+							return
+						end
+
+						seen[tbl] = true
+
+						for k, v in pairs(tbl) do
+							local childPath = path .. "." .. tostring(k)
+							local keyMatches = matches(k)
+
+							if type(v) == "table" then
+								scan(v, childPath, depth + 1, forced or keyMatches)
+							elseif forced or keyMatches or (type(v) == "string" and matches(v)) then
+								lines[#lines + 1] = childPath .. " = " .. tostring(v)
+							elseif type(v) == "number" and v > 1.6e9 and v < 2.1e9 then
+								lines[#lines + 1] = childPath .. " = " .. tostring(v) .. " [timestamp?]"
+							end
+						end
+					end
+
+					scan(cache, "Cache", 0, false)
+					table.sort(lines)
+
+					local text = table.concat(lines, "\n")
+
+					for i = 1, math.min(#lines, 60) do
+						logger.log(lines[i])
+					end
+
+					if pcall(setclipboard, text) then
+						ui.Notify("Scan", "Found " .. #lines .. " entries, copied to clipboard")
+					else
+						ui.Notify("Scan", "Found " .. #lines .. " entries (clipboard unavailable)")
 					end
 				end, 96)
 
