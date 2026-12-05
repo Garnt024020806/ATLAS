@@ -71992,8 +71992,6 @@ more accurate dodging]],
 							warn(result)
 							ui.Notify("Config Error", "Failed to load config")
 						else
-							result.detected = {}
-
 							if result.toys then
 								result.toys.stackselect = false -- stacker list is per-inventory, do not export
 							end
