@@ -72104,8 +72104,6 @@ more accurate dodging]],
 							end)
 						end
 
-						result.detected = nil
-
 						if result.toys then
 							result.toys.stackselect = nil
 						end
